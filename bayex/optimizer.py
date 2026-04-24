@@ -53,24 +53,7 @@ def _optimize_suggestion(params: dict, fun: Callable, max_iter: int = 10):
     Returns:
         jax.Array: The optimized point after `max_iter` iterations.
     """
-
-    # L-BFGS optimizer is used for minimization, so to maximize acquisition
-    # we need to negate the function value.
-    opt = optax.lbfgs()
-    value_and_grad_fun = optax.value_and_grad_from_state(lambda x: -fun(x))
-
-    def step(carry, _):
-        params, state = carry
-        value, grad = value_and_grad_fun(params, state=state)
-        updates, state = opt.update(grad, state, params,
-                                    value=value, grad=grad, value_fn=fun)
-        params = optax.apply_updates(params, updates)
-        params = jnp.clip(params, -1e6, 1e6)
-        return (params, state), None
-
-    init_carry = (params, opt.init(params))
-    (final_params, _), __ = jax.lax.scan(step, init_carry, None, length=max_iter)
-    return final_params
+    pass
 
 
 class Optimizer:
@@ -179,33 +162,7 @@ class Optimizer:
         Returns:
             Sampled parameters (dict), and optionally (xs_samples, means, stds).
         """
-        # Sample 'size' elements of each distribution.
-        samples = self.param_space.sample_params(key, (size,))
-        xs_samples = self.param_space.to_array(samples)
-
-        # Prepare the data for the Gaussian process prediction.
-        xs = self.param_space.to_array(state.params)
-        ys = self.sign * state.ys
-        mask = state.mask
-        gp_params = state.gp_params
-
-        # Compute the acquisition function values for the sampled points.
-        acq_vals = self.acq(xs_samples, xs, ys, mask, gp_params)
-
-        # Of those, find the best 50 points and optimize them using BFGS.
-        top_idxs = jnp.argsort(acq_vals)[-50:]
-        init_points = xs_samples[top_idxs]
-        f = lambda x: jnp.squeeze(self.acq(x[None, :], xs, ys, mask, gp_params))
-        optimized = jax.vmap(lambda x: _optimize_suggestion(x, f, max_iter=10))(init_points)
-        opt_vals = self.acq(optimized, xs, ys, mask, gp_params)
-
-        # Return the best point from the optimized points and the sampled points.
-        all_points = jnp.concatenate((optimized, xs_samples), axis=0)
-        all_vals = jnp.concatenate((opt_vals, acq_vals), axis=0)
-        chosen_suggestion = jnp.argmax(all_vals)
-
-        best_params = self.param_space.to_dict(all_points[chosen_suggestion][None])
-        return best_params
+        pass
 
 
     def expand(self, opt_state: OptimizerState):
@@ -218,25 +175,7 @@ class Optimizer:
         Returns:
             OptimizerState with expanded storage.
         """
-        current = jnp.sum(opt_state.mask)
-
-        if current == len(opt_state.mask):
-            pad_value = int(np.ceil(len(opt_state.mask)*2 / 10) * 10)
-            diff = pad_value - len(opt_state.mask)
-            mask = jnp.pad(opt_state.mask, (0, diff))
-            ys = jnp.pad(opt_state.ys, (0, diff))
-            params = {}
-            for key in opt_state.params:
-                params[key] = jnp.pad(opt_state.params[key], (0, diff))
-        else:
-            mask = opt_state.mask
-            ys = opt_state.ys
-            params = opt_state.params
-
-        opt_state = OptimizerState(params=params, ys=ys, best_score=opt_state.best_score,
-                                   best_params=opt_state.best_params, mask=mask,
-                                   gp_params=opt_state.gp_params)
-        return opt_state
+        pass
 
 
     def fit(self, opt_state, y, new_params):
@@ -251,31 +190,7 @@ class Optimizer:
         Returns:
             Updated OptimizerState.
         """
-        opt_state = self.expand(opt_state) # Prompts recompilation
-        opt_state = self._fit(opt_state, y, new_params)
-        return opt_state
+        pass
 
 
-    @partial(jax.jit, static_argnums=(0,))
-    def _fit(self, opt_state, y, new_params):
-        last_idx = jnp.arange(len(opt_state.mask)) == jnp.argmin(opt_state.mask)
-        mask = jnp.asarray(jnp.where(last_idx, True, opt_state.mask))
-        ys = jnp.where(last_idx, y, opt_state.ys)
-        params = jax.tree_util.tree_map(lambda x, y: jnp.where(last_idx, y, x), opt_state.params, new_params)
-
-        xs = jnp.stack([self.domain[key].transform(params[key])
-                        for key in params], axis=1)
-        ys = self.sign * ys
-        gp_params = posterior_fit(ys, xs, mask=mask, params=opt_state.gp_params)
-
-        best_score = jnp.max(ys, where=mask, initial=-jnp.inf)
-        best_params_idx = jnp.argmax(jnp.where(mask, ys, -jnp.inf))
-        best_params = jax.tree_util.tree_map(lambda x: x[best_params_idx], params)
-
-        ys = self.sign * ys
-        best_score = self.sign * best_score
-        opt_state = OptimizerState(params=params, ys=ys, best_score=best_score,
-                                   best_params=best_params, mask=mask,
-                                   gp_params=gp_params)
-        return opt_state
 

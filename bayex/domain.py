@@ -71,8 +71,7 @@ class Real(Domain):
         Returns:
             Sampled values clipped to the domain.
         """
-        samples = jax.random.uniform(key, shape, minval=self.lower, maxval=self.upper)
-        return self.transform(samples)
+        pass
 
 
 class Integer(Domain):
@@ -127,8 +126,7 @@ class Integer(Domain):
         Returns:
             Sampled values clipped to valid integer range.
         """
-        samples = jax.random.randint(key, shape, minval=self.lower, maxval=self.upper + 1)
-        return self.transform(samples)
+        pass
 
 
 class ParamSpace:
@@ -156,9 +154,6 @@ class ParamSpace:
     def __init__(self, space: dict):
         self.space = space
 
-    def sample_params(self, key: jax.Array, shape: Tuple) -> dict:
-        keys = jax.random.split(key, len(self.space))
-        return {name: self.space[name].sample(k, shape) for name, k in zip(self.space, keys)}
 
     def to_array(self, tree: dict) -> jax.Array:
         """
@@ -172,7 +167,7 @@ class ParamSpace:
         Returns:
             A JAX array of shape (batch_size, num_params) with transformed values.
         """
-        return jax.numpy.stack([self.space[k].transform(tree[k]) for k in self.space], axis=1)
+        pass
 
 
     def to_dict(self, xs: jax.Array) -> dict:
@@ -188,4 +183,4 @@ class ParamSpace:
         Returns:
             A dictionary mapping parameter names to individual 1D arrays.
         """
-        return {k: self.space[k].transform(xs[:, i]) for i, k in enumerate(self.space)}
+        pass
